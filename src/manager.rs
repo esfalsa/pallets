@@ -6,7 +6,7 @@ use jiff::civil::Date;
 use regex::Regex;
 use std::{
     fs::File,
-    io::{Read, Write},
+    io::{Read, Seek, Write},
     path::{Path, PathBuf},
 };
 
@@ -67,6 +67,29 @@ impl Manager {
         let mut file = File::create(self.get_dump_path(dump, date))?;
         file.write_all(&magic)?;
         std::io::copy(&mut reader, &mut file)?;
+        Ok(())
+    }
+
+    pub fn recompress_dump(
+        &self,
+        dump_type: &DumpType,
+        date: Date,
+        level: flate2::Compression,
+    ) -> Result<()> {
+        let dump_path = self.get_dump_path(dump_type, date);
+
+        let dump = File::open(&dump_path)
+            .with_context(|| format!("dump {} does not exist", dump_path.display()))?;
+        let mut dump_reader = flate2::read::GzDecoder::new(dump);
+        let mut tmpfile = tempfile::tempfile()?;
+        std::io::copy(&mut dump_reader, &mut tmpfile)?;
+        tmpfile.rewind()?;
+
+        let dump = File::create(&dump_path)?;
+        let mut dump_writer = flate2::write::GzEncoder::new(dump, level);
+        std::io::copy(&mut tmpfile, &mut dump_writer)?;
+        dump_writer.finish()?;
+
         Ok(())
     }
 
