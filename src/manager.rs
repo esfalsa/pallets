@@ -9,12 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// pub struct DumpListConfig {
-//     order: Option<DumpOrder>,
-//     kind: Option<DumpType>,
-//     date: Option<(NaiveDate, NaiveDate)>,
-// }
-
 pub struct Manager {
     directory: PathBuf,
 }
