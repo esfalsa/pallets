@@ -1,7 +1,7 @@
 use crate::{symlink, Dump, DumpOrder, DumpType};
 
 use anyhow::{anyhow, Result};
-use chrono::{Datelike, NaiveDate};
+use jiff::civil::Date;
 use directories::ProjectDirs;
 use regex::Regex;
 use std::{
@@ -28,12 +28,12 @@ impl Manager {
         &self.directory
     }
 
-    pub fn get_dump_path(&self, dump_type: &DumpType, date: NaiveDate) -> PathBuf {
+    pub fn get_dump_path(&self, dump_type: &DumpType, date: Date) -> PathBuf {
         self.directory
             .join(format!("{}-{}-xml.gz", date, dump_type))
     }
 
-    pub fn download_dump(&self, user_agent: &str, dump: &DumpType, date: NaiveDate) -> Result<()> {
+    pub fn download_dump(&self, user_agent: &str, dump: &DumpType, date: Date) -> Result<()> {
         let url = format!(
             "https://www.nationstates.net/archive/{dump}/{y}-{m:0>2}-{d:0>2}-{dump}-xml.gz",
             y = date.year(),
@@ -56,13 +56,13 @@ impl Manager {
         }
     }
 
-    pub fn delete_dump(&self, dump_type: &DumpType, date: NaiveDate) -> Result<()> {
+    pub fn delete_dump(&self, dump_type: &DumpType, date: Date) -> Result<()> {
         let dump_path = self.get_dump_path(dump_type, date);
         std::fs::remove_file(dump_path)?;
         Ok(())
     }
 
-    pub fn has_dump(&self, dump_type: &DumpType, date: NaiveDate) -> bool {
+    pub fn has_dump(&self, dump_type: &DumpType, date: Date) -> bool {
         self.get_dump_path(dump_type, date).exists()
     }
 
@@ -77,7 +77,7 @@ impl Manager {
             let file_name = entry.file_name();
             let captures = regex.captures(file_name.to_str()?)?;
 
-            let Ok(date) = NaiveDate::parse_from_str(&captures["date"], "%Y-%m-%d") else {
+            let Ok(date) = Date::strptime("%Y-%m-%d", &captures["date"]) else {
                 return None;
             };
 
@@ -97,8 +97,8 @@ impl Manager {
         &self,
         order: DumpOrder,
         kind: Option<DumpType>,
-        start: Option<NaiveDate>,
-        end: Option<NaiveDate>,
+        start: Option<Date>,
+        end: Option<Date>,
     ) -> Result<impl Iterator<Item = Dump>> {
         let mut res: Vec<Dump> = self.list_dumps()?.collect();
 

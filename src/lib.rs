@@ -23,7 +23,7 @@ impl Display for DumpType {
 #[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Dump {
     pub dump_type: DumpType,
-    pub date: chrono::NaiveDate,
+    pub date: jiff::civil::Date,
 }
 
 pub enum DumpOrder {
