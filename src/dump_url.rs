@@ -44,7 +44,21 @@ impl DumpUrl {
         }
 
         out.push_str(&template[last..]);
+        Self::validate(&out)?;
         Ok(Self(out))
+    }
+
+    fn validate(url: &str) -> Result<()> {
+        let uri = url
+            .parse::<http::Uri>()
+            .with_context(|| format!("Invalid URL {url:?}"))?;
+        if uri.scheme_str().is_none() {
+            return Err(anyhow!("Invalid URL {url:?}: missing scheme"));
+        }
+        if uri.host().is_none() {
+            return Err(anyhow!("Invalid URL {url:?}: missing host"));
+        }
+        Ok(())
     }
 
     pub fn resolve(template: Option<&str>, dump_type: &DumpType, date: Date) -> Result<Self> {
