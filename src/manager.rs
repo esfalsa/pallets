@@ -9,12 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// pub struct DumpListConfig {
-//     order: Option<DumpOrder>,
-//     kind: Option<DumpType>,
-//     date: Option<(NaiveDate, NaiveDate)>,
-// }
-
 pub struct Manager {
     directory: PathBuf,
 }
@@ -36,7 +30,7 @@ impl Manager {
 
     pub fn get_dump_path(&self, dump_type: &DumpType, date: NaiveDate) -> PathBuf {
         self.directory
-            .join(format!("{}-{}-xml.gz", date, &dump_type))
+            .join(format!("{}-{}-xml.gz", date, dump_type))
     }
 
     pub fn download_dump(&self, user_agent: &str, dump: &DumpType, date: NaiveDate) -> Result<()> {
@@ -46,15 +40,18 @@ impl Manager {
             m = date.month(),
             d = date.day(),
         );
-        let response = ureq::get(&url).set("User-Agent", user_agent).call()?;
+        let response = ureq::get(&url).header("User-Agent", user_agent).call()?;
 
-        match response.header("Content-Type") {
-            Some("application/x-gzip") => {
+        match response.headers().get("Content-Type").map(|v| v.as_bytes()) {
+            Some(b"application/x-gzip") => {
                 let mut file = File::create(self.get_dump_path(dump, date))?;
-                std::io::copy(&mut response.into_reader(), &mut file)?;
+                std::io::copy(&mut response.into_body().into_reader(), &mut file)?;
                 Ok(())
             }
-            Some(content_type) => Err(anyhow!("Unexpected content type: {}", content_type)),
+            Some(content_type) => Err(anyhow!(
+                "Unexpected content type: {}",
+                String::from_utf8_lossy(content_type)
+            )),
             None => Err(anyhow!("Could not determine content type")),
         }
     }
