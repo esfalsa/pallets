@@ -91,7 +91,7 @@ fn main() -> Result<()> {
 
     match args.command {
         Command::Download { user, dump, force } => {
-            let date = chrono::NaiveDate::parse_from_str(&dump.date, &dump.date_format)?;
+            let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             let user_agent = format!(
                 "{}/{} (by:Esfalsa, usedBy:{})",
@@ -107,7 +107,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Delete { dump } => {
-            let date = chrono::NaiveDate::parse_from_str(&dump.date, &dump.date_format)?;
+            let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             if manager.has_dump(&dump.dump_type, date) {
                 manager.delete_dump(&dump.dump_type, date)?;
@@ -116,7 +116,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Path { dump } => {
-            let date = chrono::NaiveDate::parse_from_str(&dump.date, &dump.date_format)?;
+            let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             if manager.has_dump(&dump.dump_type, date) {
                 println!("{}", manager.get_dump_path(&dump.dump_type, date).display());
@@ -137,11 +137,11 @@ fn main() -> Result<()> {
             };
 
             let start_date = start
-                .map(|date| chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d"))
+                .map(|date| jiff::civil::Date::strptime("%Y-%m-%d", &date))
                 .transpose()?;
 
             let end_date = end
-                .map(|date| chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d"))
+                .map(|date| jiff::civil::Date::strptime("%Y-%m-%d", &date))
                 .transpose()?;
 
             let dumps = manager.list_dumps_by_config(order, kind, start_date, end_date)?;
