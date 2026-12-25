@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Result};
 use clap::{Args, Parser, Subcommand};
-use pallets::{DumpOrder, DumpType, Manager};
+use pallets::{Config, DumpOrder, DumpType, DumpUrl, Manager};
 
 /// Download and manage NationStates daily data dumps
 #[derive(Parser)]
@@ -16,7 +16,13 @@ enum Command {
     Download {
         /// A nation name or email address to identify you to NationStates
         #[clap(short, long)]
-        user: String,
+        user: Option<String>,
+
+        /// The URL to download the dump from
+        ///
+        /// Supports {type} and {date} placeholders. {type} should be either regions or nations. {date} may take a strftime-style format such as {date:%Y/%m/%d}.
+        #[clap(long)]
+        url: Option<String>,
 
         #[clap(flatten)]
         dump: DumpArgs,
@@ -90,21 +96,39 @@ fn main() -> Result<()> {
     let manager = Manager::new()?;
 
     match args.command {
-        Command::Download { user, dump, force } => {
+        Command::Download {
+            user,
+            url,
+            dump,
+            force,
+        } => {
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
+            let config = Config::load()?;
+            let user = user.or(config.user);
+
+            let url = DumpUrl::resolve(url.or(config.url).as_deref(), &dump.dump_type, date)?;
+
+            if user.is_none() && url.is_nationstates() {
+                return Err(anyhow!(
+                    "--user is required when downloading from nationstates.net"
+                ));
+            }
+
+            let used_by = user
+                .map(|user| format!(", usedBy:{user}"))
+                .unwrap_or_default();
             let user_agent = format!(
-                "{}/{} (by:Esfalsa, usedBy:{})",
+                "{}/{} (by:Esfalsa{used_by})",
                 env!("CARGO_PKG_NAME"),
-                env!("CARGO_PKG_VERSION"),
-                user
+                env!("CARGO_PKG_VERSION")
             );
 
             if !force && manager.has_dump(&dump.dump_type, date) {
                 return Err(anyhow!("Dump already exists"));
-            } else {
-                manager.download_dump(&user_agent, &dump.dump_type, date)?;
             }
+
+            manager.download_dump_from_url(&user_agent, url, &dump.dump_type, date)?;
         }
         Command::Delete { dump } => {
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;

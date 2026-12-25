@@ -1,8 +1,12 @@
 use std::fmt::Display;
 
+mod config;
+mod dump_url;
 mod manager;
 mod symlink;
 
+pub use config::Config;
+pub use dump_url::DumpUrl;
 pub use manager::Manager;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Clone, clap::ValueEnum)]

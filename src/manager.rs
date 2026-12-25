@@ -1,8 +1,8 @@
-use crate::{symlink, Dump, DumpOrder, DumpType};
+use crate::{symlink, Dump, DumpOrder, DumpType, DumpUrl};
 
-use anyhow::{anyhow, Result};
-use jiff::civil::Date;
+use anyhow::{anyhow, Context, Result};
 use directories::ProjectDirs;
+use jiff::civil::Date;
 use regex::Regex;
 use std::{
     fs::File,
@@ -33,14 +33,17 @@ impl Manager {
             .join(format!("{}-{}-xml.gz", date, dump_type))
     }
 
-    pub fn download_dump(&self, user_agent: &str, dump: &DumpType, date: Date) -> Result<()> {
-        let url = format!(
-            "https://www.nationstates.net/archive/{dump}/{y}-{m:0>2}-{d:0>2}-{dump}-xml.gz",
-            y = date.year(),
-            m = date.month(),
-            d = date.day(),
-        );
-        let response = ureq::get(&url).header("User-Agent", user_agent).call()?;
+    pub fn download_dump_from_url(
+        &self,
+        user_agent: &str,
+        url: DumpUrl,
+        dump: &DumpType,
+        date: Date,
+    ) -> Result<()> {
+        let response = ureq::get(url.as_str())
+            .header("User-Agent", user_agent)
+            .call()
+            .with_context(|| format!("Failed to download dump from {url}"))?;
 
         match response.headers().get("Content-Type").map(|v| v.as_bytes()) {
             Some(b"application/x-gzip") => {

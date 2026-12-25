@@ -1,4 +1,5 @@
 # pallets
+
 > Command-line download manager for NationStates daily data dumps
 
 ## Install
@@ -13,9 +14,22 @@ Some of the more common use cases are shown below. See `pallets --help` for more
 
 ### Download a daily data dump
 
+Download a dump from NationStates:
+
 ```sh
 pallets download --user Esfalsa --type regions --date 2022-04-01
 ```
+
+Download a dump from a third-party archive by specifying `--url`:
+
+```sh
+pallets download --url 'https://example.com/dumps/{date}-{type}-xml.gz' --type regions --date 2022-04-01
+```
+
+The URL supports placeholders for:
+
+- `{type}`: the type of dump, `regions` or `nations`
+- `{date}`: the ISO 8601 date, optionally with strftime-style format specifiers as [supported](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html#conversion-specifications) by Jiff, such as `{date:%Y%m%d}`.
 
 ### Delete a daily data dump
 
