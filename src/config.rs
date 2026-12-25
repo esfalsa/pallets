@@ -26,7 +26,8 @@ impl Config {
         };
 
         match std::fs::read_to_string(&path) {
-            Ok(contents) => Self::from_toml(&contents),
+            Ok(contents) => Self::from_toml(&contents)
+                .with_context(|| format!("Failed to parse config file {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => {
                 Err(e).with_context(|| format!("Failed to read config file {}", path.display()))

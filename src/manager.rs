@@ -1,6 +1,6 @@
 use crate::{symlink, Dump, DumpOrder, DumpType, DumpUrl};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use directories::ProjectDirs;
 use jiff::civil::Date;
 use regex::Regex;
@@ -33,10 +33,6 @@ impl Manager {
             .join(format!("{}-{}-xml.gz", date, dump_type))
     }
 
-    pub fn download_dump(&self, user_agent: &str, dump: &DumpType, date: Date) -> Result<()> {
-        self.download_dump_from_url(user_agent, DumpUrl::nationstates(dump, date), dump, date)
-    }
-
     pub fn download_dump_from_url(
         &self,
         user_agent: &str,
@@ -46,7 +42,8 @@ impl Manager {
     ) -> Result<()> {
         let response = ureq::get(url.as_str())
             .header("User-Agent", user_agent)
-            .call()?;
+            .call()
+            .with_context(|| format!("Failed to download dump from {url}"))?;
 
         match response.headers().get("Content-Type").map(|v| v.as_bytes()) {
             Some(b"application/x-gzip") => {
