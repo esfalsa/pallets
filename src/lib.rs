@@ -1,8 +1,10 @@
 use std::fmt::Display;
 
+mod config;
 mod manager;
 mod symlink;
 
+pub use config::Config;
 pub use manager::Manager;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Clone, clap::ValueEnum)]

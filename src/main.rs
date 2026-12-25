@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Result};
 use clap::{Args, Parser, Subcommand};
-use pallets::{DumpOrder, DumpType, Manager};
+use pallets::{Config, DumpOrder, DumpType, Manager};
 
 /// Download and manage NationStates daily data dumps
 #[derive(Parser)]
@@ -16,7 +16,13 @@ enum Command {
     Download {
         /// A nation name or email address to identify you to NationStates
         #[clap(short, long)]
-        user: String,
+        user: Option<String>,
+
+        /// The URL to download the dump from
+        ///
+        /// Supports {type} and {date} placeholders. {type} should be either regions or nations. {date} may take a strftime-style format such as {date:%Y/%m/%d}.
+        #[clap(long)]
+        url: Option<String>,
 
         #[clap(flatten)]
         dump: DumpArgs,
@@ -90,21 +96,45 @@ fn main() -> Result<()> {
     let manager = Manager::new()?;
 
     match args.command {
-        Command::Download { user, dump, force } => {
+        Command::Download {
+            user,
+            url,
+            dump,
+            force,
+        } => {
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
+            let config = Config::load()?;
+            let user = user.or(config.user);
+
+            // Resolve the URL first so that --user cannot be bypassed by
+            // pointing --url (or download_url in the config file) at
+            // nationstates.net.
+            let url = match url.or(config.url) {
+                Some(template) => Manager::expand_url_template(&template, &dump.dump_type, date)?,
+                None => Manager::default_dump_url(&dump.dump_type, date),
+            };
+
+            if user.is_none() && is_nationstates_url(&url) {
+                return Err(anyhow!(
+                    "--user is required when downloading from nationstates.net"
+                ));
+            }
+
+            let used_by = user
+                .map(|user| format!(", usedBy:{user}"))
+                .unwrap_or_default();
             let user_agent = format!(
-                "{}/{} (by:Esfalsa, usedBy:{})",
+                "{}/{} (by:Esfalsa{used_by})",
                 env!("CARGO_PKG_NAME"),
-                env!("CARGO_PKG_VERSION"),
-                user
+                env!("CARGO_PKG_VERSION")
             );
 
             if !force && manager.has_dump(&dump.dump_type, date) {
                 return Err(anyhow!("Dump already exists"));
-            } else {
-                manager.download_dump(&user_agent, &dump.dump_type, date)?;
             }
+
+            manager.download_dump_from_url(&user_agent, &url, &dump.dump_type, date)?;
         }
         Command::Delete { dump } => {
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
@@ -172,4 +202,48 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Whether `url` is hosted on nationstates.net or one of its subdomains
+/// (e.g. `www.nationstates.net`), regardless of scheme, userinfo, or port.
+fn is_nationstates_url(url: &str) -> bool {
+    let Ok(uri) = url.parse::<http::Uri>() else {
+        return false;
+    };
+    let Some(host) = uri.host() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    host == "nationstates.net" || host.ends_with(".nationstates.net")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_nationstates_url;
+
+    #[test]
+    fn nationstates_hosts() {
+        for url in [
+            "https://nationstates.net/archive/regions",
+            "https://www.nationstates.net/archive/regions",
+            "https://user:pass@NATIONSTATES.NET:443/x",
+            "http://sub.nationstates.net",
+        ] {
+            assert!(is_nationstates_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn other_hosts() {
+        for url in [
+            "https://example.com/",
+            "https://nationstates.net.evil.com/",
+            "https://evil-nationstates.net/",
+            "https://nationstates.net@evil.com/",
+            "nationstates.net/archive", // no scheme: no host
+            "not a url",
+        ] {
+            assert!(!is_nationstates_url(url), "{url}");
+        }
+    }
 }
