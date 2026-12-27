@@ -11,7 +11,7 @@ pub struct Config {
 }
 
 impl Config {
-    pub const KEYS: &'static [&'static str] = &["url", "user"];
+    pub const KEYS: &[&str] = &["url", "user"];
 
     pub fn path() -> Option<PathBuf> {
         ProjectDirs::from("", "esfalsa", "pallets")

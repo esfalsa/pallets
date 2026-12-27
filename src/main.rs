@@ -122,8 +122,6 @@ struct DumpArgs {
 fn main() -> Result<()> {
     let args = Cli::parse();
 
-    let manager = Manager::new()?;
-
     match args.command {
         Command::Download {
             user,
@@ -131,6 +129,7 @@ fn main() -> Result<()> {
             dump,
             force,
         } => {
+            let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             let config = Config::load()?;
@@ -160,6 +159,7 @@ fn main() -> Result<()> {
             manager.download_dump_from_url(&user_agent, url, &dump.dump_type, date)?;
         }
         Command::Delete { dump } => {
+            let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             if manager.has_dump(&dump.dump_type, date) {
@@ -169,6 +169,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Path { dump } => {
+            let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             if manager.has_dump(&dump.dump_type, date) {
@@ -183,6 +184,7 @@ fn main() -> Result<()> {
             start,
             end,
         } => {
+            let manager = Manager::new()?;
             let order = if descending {
                 DumpOrder::Descending
             } else {
@@ -204,9 +206,11 @@ fn main() -> Result<()> {
             }
         }
         Command::Prefix => {
+            let manager = Manager::new()?;
             println!("{}", manager.get_directory().display());
         }
         Command::Link { path } => {
+            let manager = Manager::new()?;
             let path = std::path::Path::new(&path);
 
             if !path.exists() {
@@ -225,10 +229,10 @@ fn main() -> Result<()> {
         Command::Config { command } => match command {
             ConfigCommand::Get { key } => {
                 let config = Config::load()?;
-                match config.get(&key)? {
-                    Some(value) => println!("{value}"),
-                    None => return Err(anyhow!("Config key {key:?} is not set")),
-                }
+                let value = config
+                    .get(&key)?
+                    .ok_or_else(|| anyhow!("Config key {key:?} is not set"))?;
+                println!("{value}");
             }
             ConfigCommand::Set { key, value } => {
                 let mut config = Config::load()?;
