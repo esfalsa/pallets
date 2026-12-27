@@ -72,6 +72,35 @@ enum Command {
         #[clap(default_value = ".")]
         path: String,
     },
+
+    /// Display or change configuration settings for pallets
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Print the value of a configuration key
+    Get {
+        /// The configuration key to get
+        key: String,
+    },
+
+    /// Set the value of a configuration key
+    Set {
+        /// The configuration key to set
+        key: String,
+        /// The value to set
+        value: String,
+    },
+
+    /// List all configured settings
+    List,
+
+    /// Print the path to the configuration file
+    Path,
 }
 
 #[derive(Args)]
@@ -93,8 +122,6 @@ struct DumpArgs {
 fn main() -> Result<()> {
     let args = Cli::parse();
 
-    let manager = Manager::new()?;
-
     match args.command {
         Command::Download {
             user,
@@ -102,6 +129,7 @@ fn main() -> Result<()> {
             dump,
             force,
         } => {
+            let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             let config = Config::load()?;
@@ -131,6 +159,7 @@ fn main() -> Result<()> {
             manager.download_dump_from_url(&user_agent, url, &dump.dump_type, date)?;
         }
         Command::Delete { dump } => {
+            let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             if manager.has_dump(&dump.dump_type, date) {
@@ -140,6 +169,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Path { dump } => {
+            let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
             if manager.has_dump(&dump.dump_type, date) {
@@ -154,6 +184,7 @@ fn main() -> Result<()> {
             start,
             end,
         } => {
+            let manager = Manager::new()?;
             let order = if descending {
                 DumpOrder::Descending
             } else {
@@ -175,9 +206,11 @@ fn main() -> Result<()> {
             }
         }
         Command::Prefix => {
+            let manager = Manager::new()?;
             println!("{}", manager.get_directory().display());
         }
         Command::Link { path } => {
+            let manager = Manager::new()?;
             let path = std::path::Path::new(&path);
 
             if !path.exists() {
@@ -193,6 +226,33 @@ fn main() -> Result<()> {
                 return Err(anyhow!("Path {} already exists", path.display()));
             }
         }
+        Command::Config { command } => match command {
+            ConfigCommand::Get { key } => {
+                let config = Config::load()?;
+                let value = config
+                    .get(&key)?
+                    .ok_or_else(|| anyhow!("Config key {key:?} is not set"))?;
+                println!("{value}");
+            }
+            ConfigCommand::Set { key, value } => {
+                let mut config = Config::load()?;
+                config.set(&key, value)?;
+                config.save()?;
+            }
+            ConfigCommand::List => {
+                let config = Config::load()?;
+                for key in Config::KEYS {
+                    if let Some(value) = config.get(key)? {
+                        println!("{key} = {value}");
+                    }
+                }
+            }
+            ConfigCommand::Path => {
+                let path = Config::path()
+                    .ok_or_else(|| anyhow!("Could not find valid config directory"))?;
+                println!("{}", path.display());
+            }
+        },
     }
 
     Ok(())
