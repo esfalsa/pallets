@@ -6,6 +6,7 @@ use jiff::civil::Date;
 use regex::Regex;
 use std::{
     fs::File,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -45,18 +46,25 @@ impl Manager {
             .call()
             .with_context(|| format!("Failed to download dump from {url}"))?;
 
-        match response.headers().get("Content-Type").map(|v| v.as_bytes()) {
-            Some(b"application/x-gzip") => {
-                let mut file = File::create(self.get_dump_path(dump, date))?;
-                std::io::copy(&mut response.into_body().into_reader(), &mut file)?;
-                Ok(())
-            }
-            Some(content_type) => Err(anyhow!(
-                "Unexpected content type: {}",
-                String::from_utf8_lossy(content_type)
-            )),
-            None => Err(anyhow!("Could not determine content type")),
+        let mut reader = response.into_body().into_reader();
+        let mut magic = [0u8; 2];
+        reader
+            .read_exact(&mut magic)
+            .context("Failed to read response body")?;
+
+        // https://www.rfc-editor.org/info/rfc1952/
+        if magic != [0x1F, 0x8B] {
+            return Err(anyhow!(
+                "Downloaded file is not a gzip archive (magic number: {:02X} {:02X})",
+                magic[0],
+                magic[1]
+            ));
         }
+
+        let mut file = File::create(self.get_dump_path(dump, date))?;
+        file.write_all(&magic)?;
+        std::io::copy(&mut reader, &mut file)?;
+        Ok(())
     }
 
     pub fn delete_dump(&self, dump_type: &DumpType, date: Date) -> Result<()> {
