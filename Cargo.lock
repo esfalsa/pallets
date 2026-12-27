@@ -452,6 +452,7 @@ dependencies = [
  "jiff",
  "regex",
  "serde",
+ "toml",
  "ureq",
 ]
 

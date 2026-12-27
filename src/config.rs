@@ -1,9 +1,9 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use config::{File, FileFormat};
 use directories::ProjectDirs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub url: Option<String>,
@@ -11,6 +11,8 @@ pub struct Config {
 }
 
 impl Config {
+    pub const KEYS: &'static [&'static str] = &["url", "user"];
+
     pub fn path() -> Option<PathBuf> {
         ProjectDirs::from("", "esfalsa", "pallets")
             .map(|dirs| dirs.config_dir().join("config.toml"))
@@ -35,6 +37,43 @@ impl Config {
         }
     }
 
+    pub fn save(&self) -> Result<()> {
+        let path = Self::path().ok_or_else(|| anyhow!("Could not find valid config directory"))?;
+        self.save_to_path(&path)
+    }
+
+    pub fn save_to_path(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("Failed to create config directory {}", parent.display())
+            })?;
+        }
+
+        let contents = toml::to_string_pretty(self)?;
+        std::fs::write(path, contents)
+            .with_context(|| format!("Failed to write config file {}", path.display()))
+    }
+
+    pub fn get(&self, key: &str) -> Result<Option<&str>> {
+        match key {
+            "url" => Ok(self.url.as_deref()),
+            "user" => Ok(self.user.as_deref()),
+            _ => Err(unknown_key(key)),
+        }
+    }
+
+    pub fn set(&mut self, key: &str, value: String) -> Result<()> {
+        let value = (!value.is_empty()).then_some(value);
+
+        match key {
+            "url" => self.url = value,
+            "user" => self.user = value,
+            _ => return Err(unknown_key(key)),
+        }
+
+        Ok(())
+    }
+
     fn from_toml(contents: &str) -> Result<Self> {
         let mut config: Self = config::Config::builder()
             .add_source(File::from_str(contents, FileFormat::Toml))
@@ -45,4 +84,11 @@ impl Config {
 
         Ok(config)
     }
+}
+
+fn unknown_key(key: &str) -> anyhow::Error {
+    anyhow!(
+        "Unknown config key {key:?}; valid keys are: {}",
+        Config::KEYS.join(", ")
+    )
 }

@@ -43,6 +43,29 @@ pallets delete --type regions --date 2022-04-01
 pallets list
 ```
 
+### Manage configuration
+
+Set default values for `user` or `url`:
+
+```sh
+pallets config set user Esfalsa
+pallets config set url 'https://example.com/dumps/{date}-{type}-xml.gz'
+```
+
+Read or manage configuration values:
+
+```sh
+pallets config get user
+pallets config list
+pallets config path
+```
+
+Unset a configuration value:
+
+```sh
+pallets config set url ''
+```
+
 ## Contributing
 
 Contributions, bug reports, and feature requests are welcome! Feel free to create an [issue](https://github.com/esfalsa/pallets/issues) or [pull request](https://github.com/esfalsa/pallets/pulls).

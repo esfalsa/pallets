@@ -72,6 +72,35 @@ enum Command {
         #[clap(default_value = ".")]
         path: String,
     },
+
+    /// Display or change configuration settings for pallets
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Print the value of a configuration key
+    Get {
+        /// The configuration key to get
+        key: String,
+    },
+
+    /// Set the value of a configuration key
+    Set {
+        /// The configuration key to set
+        key: String,
+        /// The value to set
+        value: String,
+    },
+
+    /// List all configured settings
+    List,
+
+    /// Print the path to the configuration file
+    Path,
 }
 
 #[derive(Args)]
@@ -193,6 +222,33 @@ fn main() -> Result<()> {
                 return Err(anyhow!("Path {} already exists", path.display()));
             }
         }
+        Command::Config { command } => match command {
+            ConfigCommand::Get { key } => {
+                let config = Config::load()?;
+                match config.get(&key)? {
+                    Some(value) => println!("{value}"),
+                    None => return Err(anyhow!("Config key {key:?} is not set")),
+                }
+            }
+            ConfigCommand::Set { key, value } => {
+                let mut config = Config::load()?;
+                config.set(&key, value)?;
+                config.save()?;
+            }
+            ConfigCommand::List => {
+                let config = Config::load()?;
+                for key in Config::KEYS {
+                    if let Some(value) = config.get(key)? {
+                        println!("{key} = {value}");
+                    }
+                }
+            }
+            ConfigCommand::Path => {
+                let path = Config::path()
+                    .ok_or_else(|| anyhow!("Could not find valid config directory"))?;
+                println!("{}", path.display());
+            }
+        },
     }
 
     Ok(())
