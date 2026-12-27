@@ -47,17 +47,20 @@ impl Manager {
             .with_context(|| format!("Failed to download dump from {url}"))?;
 
         let mut reader = response.into_body().into_reader();
-        let mut magic = [0u8; 2];
+        let mut magic = [0u8; 3];
         reader
             .read_exact(&mut magic)
             .context("Failed to read response body")?;
 
         // https://www.rfc-editor.org/info/rfc1952/
-        if magic != [0x1F, 0x8B] {
+        // 1f, 8b: gzip magic number
+        // 08: deflate compression
+        if magic != [0x1F, 0x8B, 0x08] {
             return Err(anyhow!(
-                "Downloaded file is not a gzip archive (magic number: {:02X} {:02X})",
+                "Downloaded file is not a Deflate-compressed gzip archive (magic number: {:02X} {:02X}; compression: {:02X})",
                 magic[0],
-                magic[1]
+                magic[1],
+                magic[2]
             ));
         }
 
