@@ -30,6 +30,10 @@ enum Command {
         /// Force download even if the dump already exists
         #[clap(long)]
         force: bool,
+
+        /// Change the compression level (1-9) of the dump
+        #[clap(long)]
+        level: Option<u32>,
     },
 
     /// Delete a daily data dump
@@ -128,6 +132,7 @@ fn main() -> Result<()> {
             url,
             dump,
             force,
+            level,
         } => {
             let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
@@ -152,11 +157,22 @@ fn main() -> Result<()> {
                 env!("CARGO_PKG_VERSION")
             );
 
+            if let Some(level) = level {
+                if !(1..=9).contains(&level) {
+                    return Err(anyhow!("Invalid compression level"));
+                }
+            }
+
             if !force && manager.has_dump(&dump.dump_type, date) {
                 return Err(anyhow!("Dump already exists"));
             }
 
             manager.download_dump_from_url(&user_agent, url, &dump.dump_type, date)?;
+
+            if let Some(level) = level {
+                let compression = flate2::Compression::new(level);
+                manager.recompress_dump(&dump.dump_type, date, compression)?;
+            }
         }
         Command::Delete { dump } => {
             let manager = Manager::new()?;
