@@ -31,6 +31,13 @@ The URL supports placeholders for:
 - `{type}`: the type of dump, `regions` or `nations`
 - `{date}`: the ISO 8601 date, optionally with strftime-style format specifiers as [supported](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html#conversion-specifications) by Jiff, such as `{date:%Y%m%d}`.
 
+Re-compress the downloaded dump with gzip or zstd:
+
+```sh
+pallets download --user Esfalsa --type regions --date 2022-04-01 --compression zstd
+pallets download --user Esfalsa --type regions --date 2022-04-01 --compression gzip --level 9
+```
+
 ### Delete a daily data dump
 
 ```sh
@@ -45,12 +52,15 @@ pallets list
 
 ### Manage configuration
 
-Set default values for `user` or `url`:
+Set default values for `user`, `url`, or `compression`:
 
 ```sh
 pallets config set user Esfalsa
 pallets config set url 'https://example.com/dumps/{date}-{type}-xml.gz'
+pallets config set compression zstd
 ```
+
+The configured compression algorithm is used when downloading unless `--compression` is supplied. Use `gzip` or `zstd` as the value; set it to an empty value to unset it.
 
 Read or manage configuration values:
 
