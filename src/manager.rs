@@ -81,12 +81,28 @@ impl Manager {
         let dump = File::open(&dump_path)
             .with_context(|| format!("dump {} does not exist", dump_path.display()))?;
         let mut dump_reader = flate2::read::GzDecoder::new(dump);
+        let header = dump_reader
+            .header()
+            .cloned()
+            .context("Failed to read gzip header")?;
         let mut tmpfile = tempfile::tempfile()?;
         std::io::copy(&mut dump_reader, &mut tmpfile)?;
         tmpfile.rewind()?;
 
         let dump = File::create(&dump_path)?;
-        let mut dump_writer = flate2::write::GzEncoder::new(dump, level);
+        let mut builder = flate2::GzBuilder::new()
+            .mtime(header.mtime())
+            .operating_system(header.operating_system());
+        if let Some(extra) = header.extra() {
+            builder = builder.extra(extra);
+        }
+        if let Some(filename) = header.filename() {
+            builder = builder.filename(filename);
+        }
+        if let Some(comment) = header.comment() {
+            builder = builder.comment(comment);
+        }
+        let mut dump_writer = builder.write(dump, level);
         std::io::copy(&mut tmpfile, &mut dump_writer)?;
         dump_writer.finish()?;
 
@@ -172,5 +188,52 @@ impl Manager {
     pub fn symlink_dumps<P: AsRef<Path>>(&self, dst: P) -> Result<()> {
         symlink::symlink_dir(self.get_directory(), dst)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Manager;
+    use crate::DumpType;
+    use jiff::civil::Date;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn recompress_preserves_gzip_header_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let manager = Manager {
+            directory: directory.path().to_path_buf(),
+        };
+        let dump_type = DumpType::Nations;
+        let date = Date::strptime("%Y-%m-%d", "2021-12-05").unwrap();
+        let dump_path = manager.get_dump_path(&dump_type, date);
+        let payload = b"nations data";
+
+        let mut source = flate2::GzBuilder::new()
+            .extra([1, 2, 3, 4])
+            .filename(b"nations.xml".to_vec())
+            .comment(b"original dump".to_vec())
+            .operating_system(3)
+            .mtime(1_638_675_351)
+            .write(Vec::new(), flate2::Compression::default());
+        source.write_all(payload).unwrap();
+        std::fs::write(&dump_path, source.finish().unwrap()).unwrap();
+
+        manager
+            .recompress_dump(&dump_type, date, flate2::Compression::new(9))
+            .unwrap();
+
+        let compressed = std::fs::read(&dump_path).unwrap();
+        let mut decoder = flate2::read::GzDecoder::new(compressed.as_slice());
+        let header = decoder.header().unwrap();
+        assert_eq!(header.filename(), Some(&b"nations.xml"[..]));
+        assert_eq!(header.comment(), Some(&b"original dump"[..]));
+        assert_eq!(header.extra(), Some(&[1, 2, 3, 4][..]));
+        assert_eq!(header.operating_system(), 3);
+        assert_eq!(header.mtime(), 1_638_675_351);
+
+        let mut decompressed = Vec::new();
+        decoder.read_to_end(&mut decompressed).unwrap();
+        assert_eq!(decompressed, payload.to_vec());
     }
 }
