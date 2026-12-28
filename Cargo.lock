@@ -275,7 +275,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "975a0ab832310b6b56696e262b2e54af2f39ef6bdf51a5b82a2f559d5e3986c7"
 dependencies = [
  "crc32fast",
- "libz-ng-sys",
  "miniz_oxide",
  "sirocco",
  "zlib-rs",
@@ -427,16 +426,6 @@ version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
 dependencies = [
- "libc",
-]
-
-[[package]]
-name = "libz-ng-sys"
-version = "1.1.33"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "922f69da893772fd14ea9118138d1111f89830a9753438ddf69987f24600cb63"
-dependencies = [
- "cmake",
  "libc",
 ]
 
