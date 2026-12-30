@@ -1,5 +1,6 @@
 use std::fmt::Display;
 
+mod compression;
 mod config;
 mod dump_url;
 mod manager;

@@ -1,4 +1,4 @@
-use crate::{symlink, Dump, DumpOrder, DumpType, DumpUrl};
+use crate::{symlink, CompressionAlgorithm, Dump, DumpOrder, DumpType, DumpUrl};
 
 use anyhow::{anyhow, Context, Result};
 use directories::ProjectDirs;
@@ -6,7 +6,7 @@ use jiff::civil::Date;
 use regex::Regex;
 use std::{
     fs::File,
-    io::{Read, Seek, Write},
+    io::{Cursor, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -29,9 +29,28 @@ impl Manager {
         &self.directory
     }
 
-    pub fn get_dump_path(&self, dump_type: &DumpType, date: Date) -> PathBuf {
-        self.directory
-            .join(format!("{}-{}-xml.gz", date, dump_type))
+    pub fn get_dump_path(
+        &self,
+        dump_type: &DumpType,
+        date: Date,
+        compression: CompressionAlgorithm,
+    ) -> PathBuf {
+        self.directory.join(format!(
+            "{}-{}-xml.{}",
+            date,
+            dump_type,
+            compression.extension()
+        ))
+    }
+
+    pub fn get_existing_dump_path(&self, dump_type: &DumpType, date: Date) -> Option<PathBuf> {
+        CompressionAlgorithm::ALL
+            .iter()
+            .copied()
+            .find_map(|compression| {
+                let path = self.get_dump_path(dump_type, date, compression);
+                path.exists().then_some(path)
+            })
     }
 
     pub fn download_dump_from_url(
@@ -40,87 +59,93 @@ impl Manager {
         url: DumpUrl,
         dump: &DumpType,
         date: Date,
+        target_compression: Option<CompressionAlgorithm>,
+        target_level: Option<i32>,
     ) -> Result<()> {
+        if let (Some(compression), Some(level)) = (target_compression, target_level) {
+            if !compression.is_valid_level(level) {
+                return Err(anyhow!(
+                    "Invalid compression level {level} for {compression}"
+                ));
+            }
+        }
+
         let response = ureq::get(url.as_str())
             .header("User-Agent", user_agent)
             .call()
             .with_context(|| format!("Failed to download dump from {url}"))?;
 
         let mut reader = response.into_body().into_reader();
-        let mut magic = [0u8; 3];
+        let mut magic = [0u8; 4];
         reader
             .read_exact(&mut magic)
             .context("Failed to read response body")?;
 
-        // https://www.rfc-editor.org/info/rfc1952/
-        // 1f, 8b: gzip magic number
-        // 08: deflate compression
-        if magic != [0x1F, 0x8B, 0x08] {
-            return Err(anyhow!(
-                "Downloaded file is not a Deflate-compressed gzip archive (magic number: {:02X} {:02X}; compression: {:02X})",
-                magic[0],
-                magic[1],
-                magic[2]
-            ));
+        let source_compression = match magic {
+            // https://www.rfc-editor.org/info/rfc1952/
+            // 1f 8b: gzip magic number
+            // 08: deflate compression
+            [0x1F, 0x8B, 0x08, _] => CompressionAlgorithm::Gzip,
+            // https://www.rfc-editor.org/info/rfc8878/
+            // 28 b5 2f fd: zstd magic number (0xFD2FB528 little-endian)
+            [0x28, 0xB5, 0x2F, 0xFD] => CompressionAlgorithm::Zstd,
+            _ => {
+                return Err(anyhow!(
+                    "Downloaded file is not a gzip or zstd archive (magic: {:02x?})",
+                    magic
+                ))
+            }
+        };
+
+        let output_compression = target_compression.unwrap_or(source_compression);
+        if target_compression.is_none() {
+            if let Some(level) = target_level {
+                if !output_compression.is_valid_level(level) {
+                    return Err(anyhow!(
+                        "Invalid compression level {level} for {output_compression}"
+                    ));
+                }
+            }
         }
 
-        let mut file = File::create(self.get_dump_path(dump, date))?;
-        file.write_all(&magic)?;
-        std::io::copy(&mut reader, &mut file)?;
-        Ok(())
-    }
+        let out_path = self.get_dump_path(dump, date, output_compression);
+        let mut out_file = File::create(&out_path)
+            .with_context(|| format!("Failed to create output file {}", out_path.display()))?;
 
-    pub fn recompress_dump(
-        &self,
-        dump_type: &DumpType,
-        date: Date,
-        level: flate2::Compression,
-    ) -> Result<()> {
-        let dump_path = self.get_dump_path(dump_type, date);
-
-        let dump = File::open(&dump_path)
-            .with_context(|| format!("dump {} does not exist", dump_path.display()))?;
-        let mut dump_reader = flate2::read::GzDecoder::new(dump);
-        let header = dump_reader
-            .header()
-            .cloned()
-            .context("Failed to read gzip header")?;
-        let mut tmpfile = tempfile::tempfile()?;
-        std::io::copy(&mut dump_reader, &mut tmpfile)?;
-        tmpfile.rewind()?;
-
-        let dump = File::create(&dump_path)?;
-        let mut builder = flate2::GzBuilder::new()
-            .mtime(header.mtime())
-            .operating_system(header.operating_system());
-        if let Some(extra) = header.extra() {
-            builder = builder.extra(extra);
+        if target_level.is_some() || target_compression.is_some_and(|c| c != source_compression) {
+            let full_stream = Cursor::new(magic).chain(reader);
+            crate::compression::recompress_dump(
+                full_stream,
+                &mut out_file,
+                source_compression,
+                output_compression,
+                target_level,
+            )?;
+        } else {
+            out_file.write_all(&magic)?;
+            std::io::copy(&mut reader, &mut out_file)?;
         }
-        if let Some(filename) = header.filename() {
-            builder = builder.filename(filename);
-        }
-        if let Some(comment) = header.comment() {
-            builder = builder.comment(comment);
-        }
-        let mut dump_writer = builder.write(dump, level);
-        std::io::copy(&mut tmpfile, &mut dump_writer)?;
-        dump_writer.finish()?;
 
         Ok(())
     }
 
     pub fn delete_dump(&self, dump_type: &DumpType, date: Date) -> Result<()> {
-        let dump_path = self.get_dump_path(dump_type, date);
-        std::fs::remove_file(dump_path)?;
+        for compression in CompressionAlgorithm::ALL.iter() {
+            let dump_path = self.get_dump_path(dump_type, date, *compression);
+            if dump_path.exists() {
+                std::fs::remove_file(dump_path)?;
+            }
+        }
         Ok(())
     }
 
     pub fn has_dump(&self, dump_type: &DumpType, date: Date) -> bool {
-        self.get_dump_path(dump_type, date).exists()
+        self.get_existing_dump_path(dump_type, date).is_some()
     }
 
     pub fn list_dumps(&self) -> Result<impl Iterator<Item = Dump>> {
-        let regex = Regex::new(r"^(?<date>\d{4}-\d{2}-\d{2})-(?<type>nations|regions)-xml\.gz$")?;
+        let regex =
+            Regex::new(r"^(?<date>\d{4}-\d{2}-\d{2})-(?<type>nations|regions)-xml\.(?:gz|zst)$")?;
 
         let file_names = self.directory.read_dir()?.filter_map(move |entry| {
             let Ok(entry) = entry else {
@@ -188,52 +213,5 @@ impl Manager {
     pub fn symlink_dumps<P: AsRef<Path>>(&self, dst: P) -> Result<()> {
         symlink::symlink_dir(self.get_directory(), dst)?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Manager;
-    use crate::DumpType;
-    use jiff::civil::Date;
-    use std::io::{Read, Write};
-
-    #[test]
-    fn recompress_preserves_gzip_header_metadata() {
-        let directory = tempfile::tempdir().unwrap();
-        let manager = Manager {
-            directory: directory.path().to_path_buf(),
-        };
-        let dump_type = DumpType::Nations;
-        let date = Date::strptime("%Y-%m-%d", "2021-12-05").unwrap();
-        let dump_path = manager.get_dump_path(&dump_type, date);
-        let payload = b"nations data";
-
-        let mut source = flate2::GzBuilder::new()
-            .extra([1, 2, 3, 4])
-            .filename(b"nations.xml".to_vec())
-            .comment(b"original dump".to_vec())
-            .operating_system(3)
-            .mtime(1_638_675_351)
-            .write(Vec::new(), flate2::Compression::default());
-        source.write_all(payload).unwrap();
-        std::fs::write(&dump_path, source.finish().unwrap()).unwrap();
-
-        manager
-            .recompress_dump(&dump_type, date, flate2::Compression::new(9))
-            .unwrap();
-
-        let compressed = std::fs::read(&dump_path).unwrap();
-        let mut decoder = flate2::read::GzDecoder::new(compressed.as_slice());
-        let header = decoder.header().unwrap();
-        assert_eq!(header.filename(), Some(&b"nations.xml"[..]));
-        assert_eq!(header.comment(), Some(&b"original dump"[..]));
-        assert_eq!(header.extra(), Some(&[1, 2, 3, 4][..]));
-        assert_eq!(header.operating_system(), 3);
-        assert_eq!(header.mtime(), 1_638_675_351);
-
-        let mut decompressed = Vec::new();
-        decoder.read_to_end(&mut decompressed).unwrap();
-        assert_eq!(decompressed, payload.to_vec());
     }
 }
