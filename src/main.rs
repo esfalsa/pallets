@@ -226,7 +226,7 @@ fn main() -> Result<()> {
             let dumps = manager.list_dumps_by_config(order, kind, start_date, end_date)?;
 
             for dump in dumps {
-                println!("{} {}", dump.dump_type, dump.date);
+                println!("{} {} {}", dump.dump_type, dump.date, dump.compression);
             }
         }
         Command::Prefix => {

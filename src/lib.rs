@@ -99,6 +99,7 @@ impl std::str::FromStr for CompressionAlgorithm {
 pub struct Dump {
     pub dump_type: DumpType,
     pub date: jiff::civil::Date,
+    pub compression: CompressionAlgorithm,
 }
 
 pub enum DumpOrder {

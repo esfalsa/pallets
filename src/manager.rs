@@ -79,8 +79,9 @@ impl Manager {
     }
 
     pub fn list_dumps(&self) -> Result<impl Iterator<Item = Dump>> {
-        let regex =
-            Regex::new(r"^(?<date>\d{4}-\d{2}-\d{2})-(?<type>nations|regions)-xml\.(?:gz|zst)$")?;
+        let regex = Regex::new(
+            r"^(?<date>\d{4}-\d{2}-\d{2})-(?<type>nations|regions)-xml\.(?<extension>gz|zst)$",
+        )?;
 
         let file_names = self.directory.read_dir()?.filter_map(move |entry| {
             let Ok(entry) = entry else {
@@ -100,7 +101,17 @@ impl Manager {
                 _ => return None,
             };
 
-            Some(Dump { dump_type, date })
+            let compression = match &captures["extension"] {
+                "gz" => CompressionAlgorithm::Gzip,
+                "zst" => CompressionAlgorithm::Zstd,
+                _ => return None,
+            };
+
+            Some(Dump {
+                dump_type,
+                date,
+                compression,
+            })
         });
 
         Ok(file_names)
