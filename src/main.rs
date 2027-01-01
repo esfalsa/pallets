@@ -1,6 +1,8 @@
 use anyhow::{anyhow, Result};
 use clap::{Args, Parser, Subcommand};
-use pallets::{CompressionAlgorithm, Config, DumpOrder, DumpType, DumpUrl, Manager};
+use pallets::{
+    transcode_stream, Client, CompressionAlgorithm, Config, DumpOrder, DumpType, DumpUrl, Manager,
+};
 
 /// Download and manage NationStates daily data dumps
 #[derive(Parser)]
@@ -172,14 +174,13 @@ fn main() -> Result<()> {
                 return Err(anyhow!("Dump already exists"));
             }
 
-            manager.download_dump_from_url(
-                &user_agent,
-                url,
-                &dump.dump_type,
-                date,
-                compression,
-                level,
-            )?;
+            let downloaded = Client::new(user_agent).fetch(url)?;
+            let source_compression = downloaded.compression();
+            let output_compression = compression.unwrap_or(source_compression);
+
+            let transcoded =
+                transcode_stream(downloaded, source_compression, output_compression, level)?;
+            manager.write_dump(&dump.dump_type, date, output_compression, transcoded)?;
         }
         Command::Delete { dump } => {
             let manager = Manager::new()?;

@@ -1,11 +1,14 @@
 use std::fmt::Display;
 
+mod client;
 mod compression;
 mod config;
 mod dump_url;
 mod manager;
 mod symlink;
 
+pub use client::{Client, DownloadedDump};
+pub use compression::transcode_stream;
 pub use config::Config;
 pub use dump_url::DumpUrl;
 pub use manager::Manager;

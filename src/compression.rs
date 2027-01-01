@@ -1,33 +1,39 @@
-use crate::CompressionAlgorithm;
-use anyhow::{Context, Result};
-use flate2::{GzBuilder, GzHeader};
-use std::io::{Read, Write};
+use flate2::GzHeader;
 
-pub(crate) fn recompress_dump<R: Read, W: Write>(
+use crate::CompressionAlgorithm;
+use std::io::{self, Read};
+
+pub fn transcode_stream<'a, R: Read + 'a>(
     input: R,
-    output: W,
-    input_compression: CompressionAlgorithm,
-    output_compression: CompressionAlgorithm,
-    output_level: Option<i32>,
-) -> Result<()> {
-    let (mut reader, gz_header): (Box<dyn Read + '_>, Option<GzHeader>) = match input_compression {
+    from: CompressionAlgorithm,
+    to: CompressionAlgorithm,
+    level: Option<i32>,
+) -> io::Result<Box<dyn Read + 'a>> {
+    if from == to && level.is_none() {
+        return Ok(Box::new(input));
+    }
+
+    if let Some(level) = level {
+        if !to.is_valid_level(level) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid {to} compression level {level}"),
+            ));
+        }
+    }
+
+    let (decompressed, gz_header): (Box<dyn Read>, Option<GzHeader>) = match from {
         CompressionAlgorithm::Gzip => {
             let decoder = flate2::read::GzDecoder::new(input);
-            let header = decoder
-                .header()
-                .cloned()
-                .context("Failed to read gzip header")?;
-            (Box::new(decoder), Some(header))
+            let header = decoder.header().cloned();
+            (Box::new(decoder), header)
         }
-        CompressionAlgorithm::Zstd => {
-            let decoder = zstd::stream::read::Decoder::new(input)?;
-            (Box::new(decoder), None)
-        }
+        CompressionAlgorithm::Zstd => (Box::new(zstd::Decoder::new(input)?), None),
     };
 
-    match output_compression {
+    let output_stream: Box<dyn Read> = match to {
         CompressionAlgorithm::Gzip => {
-            let mut builder = GzBuilder::new();
+            let mut builder = flate2::GzBuilder::new();
             if let Some(header) = gz_header {
                 builder = builder
                     .mtime(header.mtime())
@@ -42,23 +48,20 @@ pub(crate) fn recompress_dump<R: Read, W: Write>(
                     builder = builder.comment(comment);
                 }
             }
-            let gz_level = match output_level {
-                Some(level) => flate2::Compression::new(level as u32),
-                None => flate2::Compression::default(),
-            };
-            let mut writer = builder.write(output, gz_level);
-            std::io::copy(&mut reader, &mut writer)?;
-            writer.finish()?;
+            Box::new(
+                builder.read(
+                    decompressed,
+                    level
+                        .map(|l| flate2::Compression::new(l as u32))
+                        .unwrap_or_default(),
+                ),
+            )
         }
-        CompressionAlgorithm::Zstd => {
-            let mut writer = zstd::stream::write::Encoder::new(
-                output,
-                output_level.unwrap_or(zstd::DEFAULT_COMPRESSION_LEVEL),
-            )?;
-            std::io::copy(&mut reader, &mut writer)?;
-            writer.finish()?;
-        }
-    }
+        CompressionAlgorithm::Zstd => Box::new(zstd::stream::read::Encoder::new(
+            decompressed,
+            level.unwrap_or(zstd::DEFAULT_COMPRESSION_LEVEL),
+        )?),
+    };
 
-    Ok(())
+    Ok(output_stream)
 }
