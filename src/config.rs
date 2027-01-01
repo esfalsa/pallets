@@ -3,15 +3,18 @@ use config::{File, FileFormat};
 use directories::ProjectDirs;
 use std::path::{Path, PathBuf};
 
+use crate::CompressionAlgorithm;
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub url: Option<String>,
     pub user: Option<String>,
+    pub compression: Option<CompressionAlgorithm>,
 }
 
 impl Config {
-    pub const KEYS: &[&str] = &["url", "user"];
+    pub const KEYS: &[&str] = &["url", "user", "compression"];
 
     pub fn path() -> Option<PathBuf> {
         ProjectDirs::from("", "esfalsa", "pallets")
@@ -58,6 +61,7 @@ impl Config {
         match key {
             "url" => Ok(self.url.as_deref()),
             "user" => Ok(self.user.as_deref()),
+            "compression" => Ok(self.compression.map(|c| c.as_str())),
             _ => Err(unknown_key(key)),
         }
     }
@@ -68,6 +72,12 @@ impl Config {
         match key {
             "url" => self.url = value,
             "user" => self.user = value,
+            "compression" => {
+                self.compression = value
+                    .map(|v| v.parse())
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?;
+            }
             _ => return Err(unknown_key(key)),
         }
 

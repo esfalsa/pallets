@@ -1,6 +1,8 @@
 use anyhow::{anyhow, Result};
 use clap::{Args, Parser, Subcommand};
-use pallets::{Config, DumpOrder, DumpType, DumpUrl, Manager};
+use pallets::{
+    transcode_stream, Client, CompressionAlgorithm, Config, DumpOrder, DumpType, DumpUrl, Manager,
+};
 
 /// Download and manage NationStates daily data dumps
 #[derive(Parser)]
@@ -31,9 +33,18 @@ enum Command {
         #[clap(long)]
         force: bool,
 
-        /// Change the compression level (1-9) of the dump
-        #[clap(long)]
-        level: Option<u32>,
+        /// Re-compress the downloaded dump using this algorithm
+        ///
+        /// Overrides the configured compression algorithm.
+        #[clap(long, value_enum)]
+        compression: Option<CompressionAlgorithm>,
+
+        /// Change the compression level of the dump
+        ///
+        /// For gzip, use a level from 1 to 9. For zstd, use its supported level range
+        /// (0 selects the default).
+        #[clap(long, allow_negative_numbers = true)]
+        level: Option<i32>,
     },
 
     /// Delete a daily data dump
@@ -132,6 +143,7 @@ fn main() -> Result<()> {
             url,
             dump,
             force,
+            compression,
             level,
         } => {
             let manager = Manager::new()?;
@@ -139,6 +151,7 @@ fn main() -> Result<()> {
 
             let config = Config::load()?;
             let user = user.or(config.user);
+            let compression = compression.or(config.compression);
 
             let url = DumpUrl::resolve(url.or(config.url).as_deref(), &dump.dump_type, date)?;
 
@@ -157,22 +170,17 @@ fn main() -> Result<()> {
                 env!("CARGO_PKG_VERSION")
             );
 
-            if let Some(level) = level {
-                if !(1..=9).contains(&level) {
-                    return Err(anyhow!("Invalid compression level"));
-                }
-            }
-
             if !force && manager.has_dump(&dump.dump_type, date) {
                 return Err(anyhow!("Dump already exists"));
             }
 
-            manager.download_dump_from_url(&user_agent, url, &dump.dump_type, date)?;
+            let downloaded = Client::new(user_agent).fetch(url)?;
+            let source_compression = downloaded.compression();
+            let output_compression = compression.unwrap_or(source_compression);
 
-            if let Some(level) = level {
-                let compression = flate2::Compression::new(level);
-                manager.recompress_dump(&dump.dump_type, date, compression)?;
-            }
+            let transcoded =
+                transcode_stream(downloaded, source_compression, output_compression, level)?;
+            manager.write_dump(&dump.dump_type, date, output_compression, transcoded)?;
         }
         Command::Delete { dump } => {
             let manager = Manager::new()?;
@@ -188,8 +196,8 @@ fn main() -> Result<()> {
             let manager = Manager::new()?;
             let date = jiff::civil::Date::strptime(&dump.date_format, &dump.date)?;
 
-            if manager.has_dump(&dump.dump_type, date) {
-                println!("{}", manager.get_dump_path(&dump.dump_type, date).display());
+            if let Some(path) = manager.get_existing_dump_path(&dump.dump_type, date) {
+                println!("{}", path.display());
             } else {
                 return Err(anyhow!("Dump does not exist"));
             }
@@ -218,7 +226,7 @@ fn main() -> Result<()> {
             let dumps = manager.list_dumps_by_config(order, kind, start_date, end_date)?;
 
             for dump in dumps {
-                println!("{} {}", dump.dump_type, dump.date);
+                println!("{} {} {}", dump.dump_type, dump.date, dump.compression);
             }
         }
         Command::Prefix => {
